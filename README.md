@@ -1,65 +1,67 @@
 # korean-lpr
 
-한국 자동차 번호판 인식(LPR). YOLOv8로 번호판을 검출한 뒤 크롭 영역을 PaddleOCR 한국어 모델에 넘겨
-문자를 읽고, 프레임 간 다수결 투표로 판독을 안정화한다.
+English · [한국어](README.ko.md)
 
-## 파이프라인
+Korean license plate recognition (LPR). YOLOv8 detects the plate, the cropped region is passed to the
+PaddleOCR Korean model to read the characters, and majority voting across frames stabilizes the reading.
+
+## Pipeline
 
 ```
-영상 프레임 → 960x640 리사이즈 → 하단 ROI 절단
-   → YOLOv8 번호판 검출 (conf 0.5)
-   → 박스 크롭 → PaddleOCR 한국어 인식
-   → 정규식 검증 + N프레임 다수결 → 오버레이 / 영상 저장
+video frame → resize to 960x640 → cut off the bottom ROI
+   → YOLOv8 plate detection (conf 0.5)
+   → box crop → PaddleOCR Korean recognition
+   → regex validation + N-frame majority vote → overlay / save video
 ```
 
-번호판 형식 검증은 `^\d{2,3}[가-힣]\d{4}$` (구형 2자리·신형 3자리 모두 허용).
+Plate format validation uses `^\d{2,3}[가-힣]\d{4}$` (accepts both the old 2-digit and the new 3-digit prefix).
 
-## 스크립트
+## Scripts
 
-| 파일 | 내용 |
+| File | Description |
 |---|---|
-| `gpt52.py` | **최신 통합본.** 상단에 경로·ROI·투표 파라미터를 상수로 모아두었고, PIL로 한글 폰트 렌더링, NMS, `deque` 기반 프레임 투표, 결과 영상 저장까지 포함 |
-| `test.py` | 투표·NMS·번호판 정규화 로직의 원형. `TextRecognition` 직접 사용, IoU/NMS 유틸 포함 |
-| `final.py` | 가장 단순한 형태. YOLO + `PaddleOCR.ocr()` 로 최고 신뢰도 텍스트 1개만 채택 |
-| `recog.py` | 번호판이 아닌 **차량** 검출 확인용 (COCO class 2·3·5·7, `yolov8n.pt`) |
-| `legacy/anpr.py` | 이전 시도 — EasyOCR + SQLite 로 판독 이력 저장 |
-| `legacy/license_plate.py` | 이전 시도 — 검출/추적/OCR 일체형 스크립트 |
+| `gpt52.py` | **Latest integrated version.** Paths, ROI and voting parameters are gathered as constants at the top; includes Korean font rendering with PIL, NMS, `deque`-based frame voting, and saving the result video |
+| `test.py` | Original form of the voting, NMS and plate normalization logic. Uses `TextRecognition` directly, includes IoU/NMS utilities |
+| `final.py` | Simplest form. YOLO + `PaddleOCR.ocr()`, keeping only the single highest-confidence text |
+| `recog.py` | For checking **vehicle** detection rather than plates (COCO classes 2·3·5·7, `yolov8n.pt`) |
+| `legacy/anpr.py` | Earlier attempt — EasyOCR + SQLite to store the reading history |
+| `legacy/license_plate.py` | Earlier attempt — all-in-one detection/tracking/OCR script |
 
-`gpt52.py` → `test.py` → `final.py` 순으로 최신이다.
+Newest first: `gpt52.py` → `test.py` → `final.py`.
 
-## 학습 결과 (`runs/kor_plate_1/`)
+## Training results (`runs/kor_plate_1/`)
 
-| 항목 | 값 |
+| Item | Value |
 |---|---|
-| 베이스 모델 | `yolov8m.pt` |
-| 데이터셋 | `kor_LP_merged_small-2` (Roboflow, 단일 클래스 `License`) |
-| 설정 | 100 epochs (patience 15로 **66에서 조기 종료**), batch 16, imgsz 640, optimizer auto, lr0 0.01 |
+| Base model | `yolov8m.pt` |
+| Dataset | `kor_LP_merged_small-2` (Roboflow, single class `License`) |
+| Settings | 100 epochs (**early-stopped at 66** with patience 15), batch 16, imgsz 640, optimizer auto, lr0 0.01 |
 | Precision | 0.997 |
 | Recall | 0.997 |
 | mAP50 | **0.994** |
 | mAP50-95 | **0.896** |
 
-PR/F1 곡선, 혼동행렬, 학습·검증 배치 샘플 이미지가 같은 폴더에 있다.
+PR/F1 curves, confusion matrices, and training/validation batch sample images are in the same folder.
 
-## 가중치 파일
+## Weight files
 
-학습된 `best.pt` / `last.pt` (각 49.6 MB)와 사전학습 가중치(`yolov8m.pt` 등)는 **저장소에 포함되어 있지
-않다**. 다음 중 하나로 준비한다.
+The trained `best.pt` / `last.pt` (49.6 MB each) and the pretrained weights (`yolov8m.pt` etc.) are **not
+included in the repository**. Prepare them in one of the following ways.
 
-- `runs/kor_plate_1/args.yaml` 의 설정 그대로 재학습
+- Retrain with the exact settings in `runs/kor_plate_1/args.yaml`
   ```bash
   yolo detect train model=yolov8m.pt data=<dataset>/data.yaml epochs=100 patience=15 batch=16 imgsz=640
   ```
-- 기존 `best.pt` 를 로컬에 두고 스크립트 상단 `YOLO_WEIGHTS_PATH` 를 그 경로로 수정
+- Keep an existing `best.pt` locally and change `YOLO_WEIGHTS_PATH` at the top of the script to its path
 
-## 실행
+## Running
 
 ```bash
 pip install ultralytics paddleocr opencv-python pillow numpy
 python gpt52.py
 ```
 
-> **주의** — 스크립트 상단의 `VIDEO_SOURCE`, `YOLO_WEIGHTS_PATH`, `KOREAN_FONT_PATH` 가 작성 당시
-> Windows 절대 경로로 하드코딩되어 있다. 실행 전 본인 환경에 맞게 고쳐야 한다.
-> `KOREAN_FONT_PATH` 는 Windows 기본 맑은 고딕(`C:/Windows/Fonts/malgun.ttf`)을 가리키므로
-> Linux/macOS에서는 별도 한글 폰트 경로가 필요하다.
+> **Note** — `VIDEO_SOURCE`, `YOLO_WEIGHTS_PATH` and `KOREAN_FONT_PATH` at the top of the scripts are
+> hardcoded as the Windows absolute paths used when they were written. Change them to match your environment before running.
+> `KOREAN_FONT_PATH` points to the Windows default Malgun Gothic (`C:/Windows/Fonts/malgun.ttf`), so
+> Linux/macOS needs a separate Korean font path.
